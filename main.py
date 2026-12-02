@@ -49,18 +49,27 @@ class Pitch:
         return "".join(parts)
 
 
-class Gatekeeper:
-    """Rejects any line that fails the competition gate."""
-
-    def __init__(self, minimum=GATE_MIN, maximum=GATE_MAX):
-        self._minimum = minimum
-        self._maximum = maximum
+class LineShape:
+    """Rejects a line that is not exactly one clean line of text."""
 
     def approve(self, line):
         if line != line.strip():
             raise ValueError("pitch must not have leading or trailing space")
         if "\n" in line or "\r" in line:
             raise ValueError("pitch must be a single line")
+        return line
+
+
+class Gatekeeper:
+    """Rejects any line that fails the competition gate."""
+
+    def __init__(self, minimum=GATE_MIN, maximum=GATE_MAX, shape=None):
+        self._minimum = minimum
+        self._maximum = maximum
+        self._shape = shape or LineShape()
+
+    def approve(self, line):
+        line = self._shape.approve(line)
         if not self._minimum <= len(line) <= self._maximum:
             raise ValueError(
                 "pitch length {} outside gate {}-{}".format(
@@ -89,12 +98,31 @@ class EntryWriter:
         return path
 
 
+class PitchPipeline:
+    """Builds the pitch, gates it, then persists the approved line."""
+
+    def __init__(self, gatekeeper=None, writer=None):
+        self._gatekeeper = gatekeeper or Gatekeeper()
+        self._writer = writer or EntryWriter.from_environment()
+
+    def build(self):
+        return Pitch.second_draft().render()
+
+    def approve(self, line):
+        return self._gatekeeper.approve(line)
+
+    def persist(self, text):
+        return self._writer.write(text)
+
+    def execute(self):
+        approved = self.approve(self.build())
+        path = self.persist(approved)
+        sys.stdout.write("wrote {} ({} chars)\n".format(path, len(approved)))
+        return 0
+
+
 def run():
-    pitch = Pitch.second_draft().render()
-    approved = Gatekeeper().approve(pitch)
-    path = EntryWriter.from_environment().write(approved)
-    sys.stdout.write("wrote {} ({} chars)\n".format(path, len(approved)))
-    return 0
+    return PitchPipeline().execute()
 
 
 if __name__ == "__main__":
